@@ -1,0 +1,17 @@
+{
+  "name": "libur-indonesia-api",
+  "version": "1.0.0",
+  "description": "Indonesian public holidays API (SKB 3 Menteri) sold per call via x402 on vAPI Call",
+  "main": "index.mjs",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1",
+    "start": "node server.mjs"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "@hono/node-server": "^2.1.11",
+    "hono": "^4.13.23"
+  }
+}
