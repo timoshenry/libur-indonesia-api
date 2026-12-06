@@ -8,7 +8,7 @@
 
 import { Hono } from "hono";
 import { cors } from "hono/cors";
-import { HOLIDAYS, BY_DATE, YEARS, SOURCES, dayNames } from "./holidays.mjs";
+import { YEARS, OFFICIAL_YEARS, holidaysForYear, findHoliday, sourceForYear, isOfficialYear, dayNames } from "./holidays.mjs";
 
 const PAY_TO = "0x15261BdE371B8C9B1b6B621D5262EE56ee26ec36"; // cream agent wallet (Base)
 const PRICE_ATOMIC = "1000"; // $0.001 USDC
@@ -31,7 +31,7 @@ function makeOffer(c) {
     resource: {
       url: `${publicBase(c)}/holidays`,
       description:
-        "Indonesian public holidays (libur nasional) and joint leave days (cuti bersama) per the official SKB 3 Menteri decrees. Query by year or single date.",
+        "Indonesian public holidays (libur nasional) and joint leave days (cuti bersama). Official SKB 3 Menteri data for 2020-2027; calculated estimates (flagged official:false) for later years. Query by year or single date.",
       mimeType: "application/json",
       serviceName: "Libur Indonesia",
     },
@@ -63,8 +63,9 @@ app.get("/", (c) =>
   c.json({
     service: "Libur Indonesia",
     description:
-      "Indonesian public holidays and joint leave days (SKB 3 Menteri). One paid endpoint: GET /holidays?year=2027 or ?date=2027-03-10 — $0.001 USDC on Base via x402.",
+      "Indonesian public holidays and joint leave days. Official SKB 3 Menteri data 2020-2027, calculated estimates for 2028-2030 and any other year on request. One paid endpoint: GET /holidays?year=2027 or ?date=2027-03-10 — $0.001 USDC on Base via x402.",
     years: YEARS,
+    official_years: OFFICIAL_YEARS,
     endpoints: { paid: "GET /holidays", openapi: "GET /openapi.json" },
   })
 );
@@ -74,9 +75,9 @@ app.get("/openapi.json", (c) =>
     openapi: "3.0.3",
     info: {
       title: "Libur Indonesia",
-      version: "1.0.0",
+      version: "1.1.0",
       description:
-        "Indonesian public holidays (libur nasional) and joint leave days (cuti bersama) from the official SKB 3 Menteri decrees. $0.001 per call in USDC on Base (x402).",
+        "Indonesian public holidays (libur nasional) and joint leave days (cuti bersama). Official SKB 3 Menteri data for 2020-2027; calculated estimates (official:false) for years without a decree. $0.001 per call in USDC on Base (x402).",
     },
     paths: {
       "/holidays": {
@@ -113,25 +114,27 @@ function answer(c) {
       return c.json({ error: "date must be YYYY-MM-DD" }, 400);
     }
     const year = Number(date.slice(0, 4));
-    if (!YEARS.includes(year)) {
-      return c.json({ error: `No data for ${year}. Available years: ${YEARS.join(", ")}` }, 404);
+    if (year < 1900 || year > 2200) {
+      return c.json({ error: "year out of supported range (1900-2200)" }, 400);
     }
-    const h = BY_DATE.get(date) ?? null;
+    const h = findHoliday(date);
     return c.json({
       country: "ID",
       date,
       ...dayNames(date),
       is_holiday: Boolean(h),
       holiday: h,
-      source: SOURCES[year],
+      official: isOfficialYear(year),
+      source: sourceForYear(year),
     });
   }
 
-  const year = yearRaw ? Number(yearRaw) : YEARS[YEARS.length - 1];
-  if (!YEARS.includes(year)) {
-    return c.json({ error: `No data for ${yearRaw}. Available years: ${YEARS.join(", ")}` }, 404);
+  const year = yearRaw ? Number(yearRaw) : new Date().getUTCFullYear();
+  if (!Number.isInteger(year) || year < 1900 || year > 2200) {
+    return c.json({ error: "year must be an integer in 1900-2200" }, 400);
   }
-  let list = HOLIDAYS.filter((h) => h.date.startsWith(String(year)));
+  const { official, source, holidays } = holidaysForYear(year);
+  let list = holidays;
   if (type) {
     if (!["national", "joint_leave"].includes(type)) {
       return c.json({ error: "type must be national or joint_leave" }, 400);
@@ -142,7 +145,8 @@ function answer(c) {
     country: "ID",
     year,
     count: list.length,
-    source: SOURCES[year],
+    official,
+    source,
     holidays: list,
   });
 }
